@@ -201,7 +201,8 @@ remoteclaw config set browser.executablePath "/usr/bin/google-chrome"
 - **Local control (default):** the Gateway starts the loopback control service and can launch a local browser.
 - **Remote control (node host):** run a node host on the machine that has the browser; the Gateway proxies browser actions to it.
 - **Remote CDP:** set `browser.profiles.<name>.cdpUrl` (or `browser.cdpUrl`) to
-  attach to a remote Chromium-based browser. In this case, RemoteClaw will not launch a local browser.
+  the HTTP(S) CDP discovery base for a running Chromium-based browser. RemoteClaw attaches
+  to that browser.
 
 Remote CDP URLs can include auth:
 
@@ -230,23 +231,20 @@ Notes:
 
 ## Browserless (hosted remote CDP)
 
-[Browserless](https://browserless.io) is a hosted Chromium service that exposes
-CDP connection URLs over HTTPS and WebSocket. RemoteClaw can use either form, but
-for a remote browser profile the simplest option is the direct WebSocket URL
-from Browserless' connection docs.
-
-Example:
+Use a deployment that exposes the
+[Browserless HTTP CDP discovery API](https://docs.browserless.io/enterprise/utility-functions/json-version).
+Set `REMOTE_CHROME_HTTP_URL` in the Gateway's environment to the authenticated HTTP(S)
+base URL supplied for that deployment. RemoteClaw appends `/json/version` to find the
+WebSocket and uses `/json/list` for the tab list.
 
 ```json5
 {
   browser: {
     enabled: true,
-    defaultProfile: "browserless",
-    remoteCdpTimeoutMs: 2000,
-    remoteCdpHandshakeTimeoutMs: 4000,
+    defaultProfile: "hosted",
     profiles: {
-      browserless: {
-        cdpUrl: "wss://production-sfo.browserless.io?token=<BROWSERLESS_API_KEY>",
+      hosted: {
+        cdpUrl: "${REMOTE_CHROME_HTTP_URL}",
         color: "#00AA00",
       },
     },
@@ -254,61 +252,21 @@ Example:
 }
 ```
 
-Notes:
-
-- Replace `<BROWSERLESS_API_KEY>` with your real Browserless token.
-- Choose the region endpoint that matches your Browserless account (see their docs).
-- If Browserless gives you an HTTPS base URL, you can either convert it to
-  `wss://` for a direct CDP connection or keep the HTTPS URL and let RemoteClaw
-  discover `/json/version`.
+Verify the profile from the Gateway with `remoteclaw browser --browser-profile hosted tabs`.
+Use a dedicated browser with a known test tab.
 
 ## Direct WebSocket CDP providers
 
-Some hosted browser services expose a **direct WebSocket** endpoint rather than
-the standard HTTP-based CDP discovery (`/json/version`). RemoteClaw supports both:
-
-- **HTTP(S) endpoints** — RemoteClaw calls `/json/version` to discover the
-  WebSocket debugger URL, then connects.
-- **WebSocket endpoints** (`ws://` / `wss://`) — RemoteClaw connects directly,
-  skipping `/json/version`. Use this for services like
-  [Browserless](https://browserless.io),
-  [Browserbase](https://www.browserbase.com), or any provider that hands you a
-  WebSocket URL.
+A browser-scoped link, such as an
+[authenticated Cloudbrowser CDP link](https://cloudbrowser.tv/docs/connections),
+can already point to the WebSocket. RemoteClaw's browser profile requires an
+HTTP(S) discovery base and rejects a `ws://` or `wss://` value in `cdpUrl`.
+Use a direct-CDP client for a WebSocket-only link.
 
 ### Browserbase
 
-[Browserbase](https://www.browserbase.com) is a cloud platform for running
-headless browsers with built-in CAPTCHA solving, stealth mode, and residential
-proxies.
-
-```json5
-{
-  browser: {
-    enabled: true,
-    defaultProfile: "browserbase",
-    remoteCdpTimeoutMs: 3000,
-    remoteCdpHandshakeTimeoutMs: 5000,
-    profiles: {
-      browserbase: {
-        cdpUrl: "wss://connect.browserbase.com?apiKey=<BROWSERBASE_API_KEY>",
-        color: "#F97316",
-      },
-    },
-  },
-}
-```
-
-Notes:
-
-- [Sign up](https://www.browserbase.com/sign-up) and copy your **API Key**
-  from the [Overview dashboard](https://www.browserbase.com/overview).
-- Replace `<BROWSERBASE_API_KEY>` with your real Browserbase API key.
-- Browserbase auto-creates a browser session on WebSocket connect, so no
-  manual session creation step is needed.
-- The free tier allows one concurrent session and one browser hour per month.
-  See [pricing](https://www.browserbase.com/pricing) for paid plan limits.
-- See the [Browserbase docs](https://docs.browserbase.com) for full API
-  reference, SDK guides, and integration examples.
+The `connectUrl` in a [Browserbase session response](https://docs.browserbase.com/reference/api/create-a-session.md)
+is a direct WebSocket URL. The same browser profile requirement applies.
 
 ## Security
 
@@ -321,7 +279,7 @@ Key ideas:
 
 Remote CDP tips:
 
-- Prefer encrypted endpoints (HTTPS or WSS) and short-lived tokens where possible.
+- Prefer HTTPS discovery endpoints and short-lived tokens where possible.
 - Avoid embedding long-lived tokens directly in config files.
 
 ## Profiles (multi-browser)
